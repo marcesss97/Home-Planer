@@ -70,6 +70,23 @@ test("all-day appointments in the morning, each person only theirs", () => {
   const [x] = due("2026-10-12", "07:30", { events: [EVENTS[5]] });
   assert.deepStrictEqual([x.to, x.per.m2], [["m2"], { title: "✈️ Heute: Ferien Tessin", body: "Bis Fr., 16. Okt." }]);
 });
+test("appointments of tomorrow the evening before, each person only theirs, by time", () => {
+  const [m] = due("2026-10-11", "18:00", { events: EVENTS.concat([ev("y1", { title: "Yoga", time: "09:00", who: ["m1"] })]) });
+  assert.deepStrictEqual([m.kind, m.tag, m.to, m.per.m1, m.per.m2], ["cal", "eve-2026-10-12", ["m1", "m2"],
+    { title: "📅 Morgen: 3 Termine", body: "Velo-Service · 09:00 Yoga · 14:00 Zahnarzt" }, { title: "📅 Morgen: 2 Termine", body: "Ferien Tessin · Velo-Service" }]);
+  const [x] = due("2026-10-11", "18:00", { events: [EVENTS[3]] });
+  assert.deepStrictEqual([x.to, x.per.m1], [["m1"], { title: "📅 Morgen: Zahnarzt", body: "Um 14:00 Uhr. Karte mitnehmen" }]);
+  assert.deepStrictEqual(due("2026-10-11", "18:00", { events: [EVENTS[0], EVENTS[6]] }), [], "trash and meals have their own reminders");
+  assert.deepStrictEqual(due("2026-10-11", "17:45"), []);
+});
+test("shopping list at five: what is still open, to everybody", () => {
+  const items = ["2 Liter Milch", "Brot", "Eier"].map((t, i) => HP.normItem("s" + i, Object.assign(HP.splitQty(t), { done: i === 2 })));
+  assert.deepStrictEqual(brief(due("2026-10-12", "17:00", { shopping: items })), [["shop", "🛒 Auf der Einkaufsliste: 2 Sachen", "2 Liter Milch und Brot.", null]]);
+  assert.deepStrictEqual(due("2026-10-12", "17:00", { shopping: [items[2]] }), [], "nothing open, nothing sent");
+  assert.deepStrictEqual(due("2026-10-12", "16:45", { shopping: items }), []);
+  assert.strictEqual(R.needs(at("2026-10-12", "17:00")).shop, true);
+  assert.strictEqual(R.needs(at("2026-10-12", "17:15")).shop, false);
+});
 test("plants at eight: watering for the one responsible, feeding for everybody", () => {
   const [m] = due("2026-10-12", "08:00");
   assert.deepStrictEqual([m.kind, m.per.m1, m.per.m2], ["plants", { title: "🪴 Heute giessen", body: "Monstera. Düngen: Zitrone." }, { title: "🪴 Heute düngen", body: "Zitrone." }]);
@@ -155,7 +172,8 @@ const REAL_DATE = W.Date;
 function clock(day, time) { const t = at(day, time); W.Date = class extends REAL_DATE { static now() { return t; } }; }
 function reset() {
   clock("2026-10-12", "12:00");
-  DB = { homes: { [HID]: JSON.parse(JSON.stringify(HOME)) }, events: EVENTS.map(strip).map((e, i) => Object.assign(e, { id: EVENTS[i].id })), plants: PLANTS, infos: [], expenses: EXPENSES };
+  DB = { homes: { [HID]: JSON.parse(JSON.stringify(HOME)) }, events: EVENTS.map(strip).map((e, i) => Object.assign(e, { id: EVENTS[i].id })), plants: PLANTS, infos: [], expenses: EXPENSES,
+    shopping: [{ id: "s1", name: "Milch", qty: "", sec: "dairy", done: false }, { id: "s2", name: "Brot", sec: "bread", done: true }] };
   KV = store(); ENV = { DIENST_SCHLUESSEL: "ein-langes-geheimnis-fuer-den-test-1234567890", HP: KV };
   sent = []; reads = []; pushStatus = 201;
 }
@@ -332,6 +350,11 @@ test("service: every quarter hour only what is due, read sparingly", async () =>
   await run("2026-10-12", "08:00");
   assert.deepStrictEqual(reads, ["events time → 0", "events repeat → 2", "events date → 5", "plants → 3", "home"]);
   assert.deepStrictEqual((await inbox([marc, lea])).map(x => [x.who, x.title, x.body]), [["Marc", "🪴 Heute giessen", "Monstera. Düngen: Zitrone."]], "Lea chose no plants");
+  await run("2026-10-12", "17:00");
+  assert.deepStrictEqual(reads, ["events time → 0", "shopping → 2", "home"]);
+  assert.deepStrictEqual((await inbox([marc, lea])).map(x => [x.who, x.title, x.body]), [["Marc", "🛒 Auf der Einkaufsliste: 1 Sache", "Milch."]], "Lea chose no shopping");
+  await run("2026-10-11", "18:00");
+  assert.deepStrictEqual((await inbox([marc, lea])).map(x => [x.who, x.title]), [["Lea", "📅 Morgen: 2 Termine"], ["Marc", "📅 Morgen: 2 Termine"]]);
   await run("2026-10-01", "18:00");
   assert.ok(reads.indexOf("expenses date → 1") >= 0, reads.join(", "));
   assert.deepStrictEqual((await inbox([marc, lea])).map(x => [x.who, x.body]), [["Marc", "Einkäufe: CHF 84.50. Lea überweist dir CHF 42.25."]]);

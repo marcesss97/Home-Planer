@@ -71,8 +71,8 @@
       Push.status(home.id).then(r => { if (alive) setSt(r); }, () => {});
       return () => { alive = false; };
     }, [home.id, mode, cur && cur.at]);
-    const preview = useMemo(() => (meId ? R.upcoming({ home, events: data.events || [], plants: data.plants || [], infos: data.infos || [], expenses: data.expenses || [] },
-      { member: meId, prefs, quiet }, Date.now(), 7, 6) : []), [home, data.events, data.plants, data.infos, data.expenses, meId, prefs, quiet]);
+    const preview = useMemo(() => (meId ? R.upcoming({ home, events: data.events || [], plants: data.plants || [], infos: data.infos || [], shopping: data.shopping || [], expenses: data.expenses || [] },
+      { member: meId, prefs, quiet }, Date.now(), 7, 6) : []), [home, data.events, data.plants, data.infos, data.shopping, data.expenses, meId, prefs, quiet]);
 
     const run = async (what, fn) => {
       if (busy) return;

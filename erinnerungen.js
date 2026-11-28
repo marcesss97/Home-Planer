@@ -15,10 +15,10 @@
 
   /* ---------- Arten ---------- */
   var KINDS = [
-    { id: "shop", emoji: "🛒", label: "Einkaufsliste", hint: "Wenn jemand etwas auf die Liste setzt oder einkaufen geht" },
+    { id: "shop", emoji: "🛒", label: "Einkaufsliste", hint: "Wenn jemand etwas auf die Liste setzt oder einkaufen geht, und um 17 Uhr, was auf der Liste steht" },
     { id: "kasse", emoji: "💰", label: "Kasse", hint: "Neue Ausgaben mit deinem Anteil und Zahlungen an dich" },
     { id: "month", emoji: "🧾", label: "Monatsabrechnung", hint: "Am 1. um 18 Uhr, wer wem wie viel überweist; am 8., wenn noch etwas offen ist" },
-    { id: "cal", emoji: "📅", label: "Termine", hint: "Neue Termine, eine Stunde vor dem Beginn, ganztägige um 7.30 Uhr" },
+    { id: "cal", emoji: "📅", label: "Termine", hint: "Neue Termine, am Vorabend um 18 Uhr, eine Stunde vor dem Beginn, ganztägige um 7.30 Uhr" },
     { id: "trash", emoji: "🗑️", label: "Abfuhr", hint: "Am Vorabend um 19 Uhr" },
     { id: "birthday", emoji: "🎂", label: "Geburtstage", hint: "Drei Tage vorher um 18 Uhr und am Tag selbst um 8 Uhr" },
     { id: "meal", emoji: "🍳", label: "Kochen", hint: "Um 15.30 Uhr, wenn du heute kochst, und wenn jemand Essen plant" },
@@ -37,7 +37,7 @@
   /* ---------- Zeit ---------- */
   /* Der Dienst schaut alle 15 Minuten nach. Feste Erinnerungen haben eine Uhrzeit (Schweizer Zeit). */
   var SLOT = 900000;
-  var AT = { allday: "07:30", birthday: "08:00", plants: "08:00", infos: "09:00", meal: "15:30", birthdaySoon: "18:00", month: "18:00", trash: "19:00" };
+  var AT = { allday: "07:30", birthday: "08:00", plants: "08:00", infos: "09:00", meal: "15:30", shop: "17:00", eve: "18:00", birthdaySoon: "18:00", month: "18:00", trash: "19:00" };
   var QUIET = { from: "22:00", to: "07:00" };
   function slotOf(ms) { var s = Math.floor(ms / SLOT) * SLOT, l = I.utcToLocal(s); return { ms: s, day: l.day, time: l.time }; }
   function quiet(time) { return time >= QUIET.from || time < QUIET.to; }
@@ -47,13 +47,13 @@
      beim kostenlosen Firebase-Tarif.
      times/soonDay: Termine, die in einer Stunde beginnen (Uhrzeit genau eine dieser 15 Minuten)
      days: einmalige Termine an diesen Tagen; recurring: alle wiederkehrenden Termine
-     plants, infos: die ganze Liste; month: Ausgaben ab diesem Monat ("2026-09") für die Monatsabrechnung */
+     plants, infos, shop: die ganze Liste; month: Ausgaben ab diesem Monat ("2026-09") für die Monatsabrechnung */
   function needs(at) {
     var s = slotOf(at), soon = I.utcToLocal(s.ms + 3600000), times = [], t = s.time, dom = s.day.slice(8);
     for (var i = 0; i < 15; i++) times.push(soon.time.slice(0, 3) + HP.pad(+soon.time.slice(3) + i));
-    var fixed = t === AT.allday || t === AT.birthday || t === AT.meal || t === AT.birthdaySoon || t === AT.trash;
+    var fixed = t === AT.allday || t === AT.birthday || t === AT.meal || t === AT.eve || t === AT.birthdaySoon || t === AT.trash;
     return { slot: s, soonDay: soon.day, times: times, days: fixed ? [s.day, HP.addDays(s.day, 1), HP.addDays(s.day, 3)] : [], recurring: fixed,
-      plants: t === AT.plants, infos: t === AT.infos, month: t === AT.month && (dom === "01" || dom === "08") ? prevYm(s.day) : "" };
+      plants: t === AT.plants, infos: t === AT.infos, shop: t === AT.shop, month: t === AT.month && (dom === "01" || dom === "08") ? prevYm(s.day) : "" };
   }
 
   /* ---------- Texte ---------- */
@@ -88,7 +88,7 @@
   var NO_DAY = { trash: 1, birthday: 1, meal: 1 };
 
   /* ---------- Erinnerungen ---------- */
-  /* o: { home, events, plants, infos, expenses (normiert, wie aus logic.js), at: Zeitpunkt in ms }.
+  /* o: { home, events, plants, infos, shopping, expenses (normiert, wie aus logic.js), at: Zeitpunkt in ms }.
      Ergebnis: alle Mitteilungen, die in diesem 15-Minuten-Fenster fällig sind. */
   function due(o) {
     var n = needs(o.at), s = n.slot, home = o.home, out = [];
@@ -115,6 +115,28 @@
         }
         return { title: "📅 Heute: " + own.length + " Termine", body: own.map(function (y) { return y.x.e.title; }).join(" · ") };
       }, "cal"));
+    }
+
+    /* Termine von morgen: am Vorabend um 18 Uhr, je Person nur ihre (ohne Eingetragene: alle) */
+    if (t === AT.eve) {
+      var next = HP.addDays(day, 1);
+      var tom = HP.occurrences(events, next, next).filter(function (x) { return x.first && !NO_DAY[x.e.cat]; })
+        .sort(function (a, b) { return (a.e.time || "") < (b.e.time || "") ? -1 : (a.e.time || "") > (b.e.time || "") ? 1 : 0; });
+      add(grouped("cal", "eve-" + next, home, tom.map(function (x) { return { to: x.e.who, x: x }; }), function (own) {
+        if (own.length === 1) {
+          var x = own[0].x, note = firstLine(x.e.note);
+          return { title: emo(x.e) + " Morgen: " + x.e.title,
+            body: (x.e.time ? "Um " + x.e.time + " Uhr." : x.multi ? "Bis " + dot(HP.dayLabel(x.end)) : "Ganztägig.") + (note ? " " + note : "") };
+        }
+        return { title: "📅 Morgen: " + own.length + " Termine", body: own.map(function (y) { return (y.x.e.time ? y.x.e.time + " " : "") + y.x.e.title; }).join(" · ") };
+      }, "cal"));
+    }
+
+    /* Einkaufsliste: um 17 Uhr, was noch offen ist, an alle */
+    if (t === AT.shop) {
+      var open = (o.shopping || []).filter(function (it) { return !it.done; });
+      if (open.length) add(msg("shop", "list-" + day, "🛒 Auf der Einkaufsliste: " + open.length + (open.length === 1 ? " Sache" : " Sachen"),
+        listText(open.map(function (it) { return it.qty ? it.qty + " " + it.name : it.name; }), 6) + ".", null, "shop"));
     }
 
     /* Geburtstage: am Tag um 8 Uhr, drei Tage vorher um 18 Uhr */
@@ -284,7 +306,7 @@
   function upcoming(o, dev, from, days, max) {
     var out = [], start = slotOf(from).ms + SLOT, end = start + (days || 7) * 86400000;
     for (var at = start; at < end && out.length < (max || 8); at += SLOT) {
-      due({ home: o.home, events: o.events, plants: o.plants, infos: o.infos, expenses: o.expenses, at: at }).forEach(function (m) {
+      due({ home: o.home, events: o.events, plants: o.plants, infos: o.infos, shopping: o.shopping, expenses: o.expenses, at: at }).forEach(function (m) {
         var x = forDevice(m, dev, o.home, "12:00");
         if (x) { var l = I.utcToLocal(at); out.push({ at: at, day: l.day, time: l.time, kind: x.kind, title: x.title, body: x.body }); }
       });
